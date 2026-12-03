@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#040b17">
+<title>J.A.R.V.I.S</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=Manrope:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: assistente calmo e preciso; fala pouco e só mostra dado real.
+   IDEA: a central holográfica do Jarvis no bolso; o núcleo muda conforme ele espera, escuta, pensa e fala.
+   PICTURE: núcleo 3D no topo, botão grande de falar no meio, abas embaixo (celular primeiro).
+   COLOUR and TYPE: azul-marinho, ciano do sistema, laranja só para atenção; Chakra Petch nos títulos, Manrope no texto.
+   LAYOUT: celular = núcleo + comando + abas; tela larga = núcleo ao centro com os painéis em volta. */
+:root{color-scheme:dark;--bg:#040b17;--bg2:#071428;--glass:rgba(12,32,62,.6);--line:rgba(90,200,255,.18);--line2:rgba(90,200,255,.38);--ink:#dcecff;--mut:#8aa6c8;--cy:#4fd8ff;--cy2:#1aa3ff;--or:#ff9a3d;--ok:#3ee6a2;--sat:env(safe-area-inset-top,0px);--sab:env(safe-area-inset-bottom,0px)}
+:root[data-theme=light],:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%}
+body{margin:0;background:radial-gradient(900px 600px at 50% 22%,#0b2346 0%,var(--bg2) 45%,var(--bg) 100%) fixed;color:var(--ink);font:15px/1.5 Manrope,system-ui,sans-serif;overflow-x:clip}
+h1,h2,.hud{font-family:"Chakra Petch",system-ui,sans-serif}
+button{font-family:Manrope,system-ui,sans-serif}
+.app{max-width:1400px;margin:0 auto;padding:calc(var(--sat) + 10px) 14px calc(var(--sab) + 84px)}
+header{display:flex;align-items:center;gap:10px}
+.logo{display:flex;align-items:center;gap:8px}
+.logo svg{width:28px;height:28px}
+.logo h1{margin:0;font-size:16px;letter-spacing:.12em;font-weight:600;white-space:nowrap}
+.corpo{display:flex;flex-direction:column}.corpo .centro{order:-1}
+.pill{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border:1px solid var(--line2);border-radius:99px;font-size:12px;color:var(--mut);background:rgba(8,24,48,.6);cursor:pointer;min-height:30px}
+.pill i{width:8px;height:8px;border-radius:50%;background:var(--or);box-shadow:0 0 8px var(--or)}
+.pill.on i{background:var(--ok);box-shadow:0 0 8px var(--ok)}
+.sp{flex:1}
+.relogio{text-align:right;line-height:1.1}
+.relogio b{font:600 20px "Chakra Petch",sans-serif}
+.relogio small{display:block;color:var(--mut);font-size:11.5px}
+.centro{display:flex;flex-direction:column;align-items:center}
+.palco{position:relative;width:100%;height:min(46vh,420px);min-height:260px}
+.palco canvas{position:absolute;inset:0;width:100%;height:100%;-webkit-mask-image:radial-gradient(closest-side,#000 62%,transparent 100%);mask-image:radial-gradient(closest-side,#000 62%,transparent 100%)}
+.mira{position:absolute;left:50%;top:50%;width:min(86%,400px);aspect-ratio:1;transform:translate(-50%,-50%);pointer-events:none}
+.mira svg{width:100%;height:100%;animation:gira 60s linear infinite;opacity:.5}
+body[data-state=processando] .mira svg{animation-duration:8s;opacity:.85}
+@keyframes gira{to{transform:rotate(360deg)}}
+.estado{position:absolute;left:50%;bottom:4px;transform:translateX(-50%);pointer-events:none}
+.estado b{font:600 13px "Chakra Petch";letter-spacing:.22em;color:var(--cy);text-shadow:0 0 12px rgba(79,216,255,.6);white-space:nowrap}
+body[data-state=processando] .estado b{color:var(--or)}
+.legenda{min-height:48px;max-width:640px;text-align:center;font-size:16px;color:#e9f6ff;padding:2px 8px}
+.legenda span{opacity:.35;transition:opacity .15s}.legenda span.on{opacity:1}
+.onda{width:min(100%,560px);height:36px}
+.cmd{display:flex;gap:10px;align-items:center;width:min(100%,640px);margin-top:6px}
+.mic{width:64px;height:64px;border-radius:50%;border:1px solid var(--cy);background:radial-gradient(circle,#0f4f86,#072240);color:#fff;display:grid;place-items:center;cursor:pointer;flex:none;transition:box-shadow .3s}
+.mic svg{width:26px;height:26px}
+body[data-state=escutando] .mic{box-shadow:0 0 0 8px rgba(79,216,255,.18),0 0 30px var(--cy)}
+.caixa{flex:1;display:flex;align-items:center;border:1px solid var(--line2);border-radius:99px;background:rgba(6,20,42,.75);padding:4px 4px 4px 14px}
+.caixa input{flex:1;background:none;border:0;color:var(--ink);font:16px Manrope,sans-serif;outline:none;min-height:44px}
+.caixa input::placeholder{color:#6f8db0}
+.enviar{width:44px;height:44px;border-radius:50%;border:0;background:var(--cy2);color:#fff;cursor:pointer;display:grid;place-items:center;flex:none}
+.enviar svg{width:18px;height:18px}
+.dicas{display:flex;gap:8px;overflow-x:auto;width:min(100%,640px);padding:10px 0 4px;scrollbar-width:none}
+.dicas button{flex:none;font-size:13px;color:var(--mut);background:rgba(10,30,60,.5);border:1px solid var(--line);border-radius:99px;padding:0 12px;min-height:36px;cursor:pointer}
+.paineis{display:grid;gap:14px;margin-top:12px}
+.card{position:relative;background:var(--glass);border:1px solid var(--line);border-radius:16px;padding:14px;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);transition:border-color .4s,box-shadow .4s}
+.card::after{content:"";position:absolute;left:18px;right:18px;top:-1px;height:1px;background:linear-gradient(90deg,transparent,var(--cy),transparent);opacity:.55}
+.card.acende{border-color:var(--cy);box-shadow:0 0 0 1px rgba(79,216,255,.35),0 0 28px rgba(79,216,255,.25)}
+.card h2{margin:0 0 10px;font-size:13px;font-weight:600;letter-spacing:.12em;color:#bfe6ff;display:flex;align-items:center;gap:8px}
+.card h2 .n{margin-left:auto;font:600 12px Manrope,sans-serif;color:var(--mut);letter-spacing:0}
+.placar{display:grid;grid-template-columns:auto 1fr;gap:14px;align-items:center}
+.anel{position:relative;width:104px;height:104px}
+.anel svg{width:100%;height:100%;transform:rotate(-90deg)}
+.anel .val{position:absolute;inset:0;display:grid;place-items:center;text-align:center;line-height:1}
+.anel .val b{font:700 30px "Chakra Petch";color:#fff}
+.anel .val small{display:block;color:var(--mut);font-size:11.5px;margin-top:4px}
+.placar p{margin:0;color:var(--mut);font-size:14px}.placar p strong{color:var(--ink)}
+.semana{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;margin-top:12px}
+.dia{text-align:center;font-size:11.5px;color:var(--mut)}
+.dia .b{height:34px;border-radius:6px;background:rgba(79,216,255,.08);position:relative;overflow:hidden;margin-bottom:4px}
+.dia .b i{position:absolute;left:0;right:0;bottom:0;background:linear-gradient(var(--cy),var(--cy2))}
+.dia.hoje{color:var(--ink);font-weight:600}.dia.hoje .b{outline:1px solid var(--cy)}
+.lista{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.lista li{display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:center;padding:10px;border-radius:11px;background:rgba(6,20,40,.55);border:1px solid rgba(90,200,255,.1)}
+.lista li .t{font-size:14px;line-height:1.3}.lista li .t small{display:block;color:var(--mut);font-size:12px}
+.lista li time{color:var(--mut);font-size:12px;white-space:nowrap}
+.lista li a{color:var(--cy)}
+.lista li.clic{cursor:pointer}
+.ic{width:28px;height:28px;border-radius:8px;display:grid;place-items:center;background:rgba(79,216,255,.12);color:var(--cy)}
+.ic.or{background:rgba(255,154,61,.14);color:var(--or)}.ic.ok{background:rgba(62,230,162,.13);color:var(--ok)}
+.ic svg{width:15px;height:15px}
+.etq{font-size:11.5px;padding:2px 8px;border-radius:99px;border:1px solid var(--line2);color:var(--mut);white-space:nowrap}
+.etq.pronto{color:var(--ok);border-color:rgba(62,230,162,.45)}.etq.and{color:var(--cy);border-color:rgba(79,216,255,.5)}
+.vazio{color:var(--mut);font-size:13.5px;padding:4px 2px}
+.tema{font-size:15px;line-height:1.35;margin:2px 0 10px}.tema small{display:block;color:var(--mut);font-size:12px;margin-bottom:3px}
+.barra{height:7px;border-radius:99px;background:rgba(79,216,255,.1);overflow:hidden}.barra i{display:block;height:100%;background:linear-gradient(90deg,var(--cy2),var(--cy))}
+.lin{display:flex;justify-content:space-between;color:var(--mut);font-size:12.5px;margin-top:6px}
+.luz{width:9px;height:9px;border-radius:50%;background:#4a5d78}.luz.ok{background:var(--ok);box-shadow:0 0 8px var(--ok)}
+.btn{font:600 14px Manrope,sans-serif;color:var(--ink);background:rgba(10,30,60,.7);border:1px solid var(--line2);border-radius:12px;padding:0 14px;min-height:44px;cursor:pointer}
+.btn.pri{background:var(--cy2);border-color:var(--cy2);color:#fff}
+.btn.lg{width:100%}
+.linha{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.campo{display:flex;gap:8px;margin-top:10px}
+.campo input{flex:1;min-height:44px;border-radius:12px;border:1px solid var(--line2);background:#061428;color:var(--ink);font:16px Manrope,sans-serif;padding:0 12px}
+.btn:focus-visible,input:focus-visible,.mic:focus-visible,.abas button:focus-visible{outline:2px solid var(--cy);outline-offset:2px}
+.abas{position:fixed;left:0;right:0;bottom:0;display:grid;grid-template-columns:repeat(4,1fr);background:rgba(4,11,23,.94);border-top:1px solid var(--line);padding:6px 6px calc(var(--sab) + 6px);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);z-index:5}
+.abas button{background:none;border:0;color:var(--mut);font-size:11.5px;display:grid;justify-items:center;gap:2px;min-height:52px;border-radius:12px;cursor:pointer}
+.abas button svg{width:22px;height:22px}
+.abas button[aria-selected=true]{color:var(--cy);background:rgba(79,216,255,.08)}
+.toast{position:fixed;left:50%;bottom:calc(var(--sab) + 92px);transform:translate(-50%,20px);opacity:0;background:#0b2446;border:1px solid var(--cy);padding:10px 16px;border-radius:12px;font-size:14px;transition:.3s;pointer-events:none;max-width:90vw;z-index:9;text-align:center}
+.toast.on{opacity:1;transform:translate(-50%,0)}
+.veu{position:fixed;inset:0;background:rgba(2,8,18,.75);display:none;place-items:center;z-index:8;padding:16px}.veu.on{display:grid}.veu .card{width:min(440px,100%)}
+.veu p{color:var(--mut);font-size:14px;margin:0 0 4px}
+.piloto{position:fixed;inset:0;z-index:7;background:#020711;display:none;flex-direction:column;align-items:center;justify-content:center;gap:24px;padding:calc(var(--sat) + 20px) 20px calc(var(--sab) + 20px);text-align:center}
+.piloto.on{display:flex}
+.piloto .grande{width:min(62vw,280px);height:min(62vw,280px);border-radius:50%;border:2px solid var(--cy);background:radial-gradient(circle,#0f4f86,#051a33);color:#fff;display:grid;place-items:center;box-shadow:0 0 50px rgba(79,216,255,.35)}
+.piloto .grande svg{width:34%;height:34%}
+body[data-state=escutando] .piloto .grande{box-shadow:0 0 0 14px rgba(79,216,255,.18),0 0 70px var(--cy)}
+body[data-state=processando] .piloto .grande{border-color:var(--or);box-shadow:0 0 70px rgba(255,154,61,.5)}
+.piloto .fala{font-size:20px;min-height:60px;max-width:520px}
+.piloto .rodape{color:var(--mut);font-size:13px}
+.oculto{display:none!important}
+[data-tab]{display:none}[data-tab].ativo{display:block}
+@media(min-width:1000px){
+  .abas{display:none}.app{padding-bottom:30px}
+  .corpo .centro{order:0}.logo h1{font-size:18px;letter-spacing:.16em}
+  .corpo{display:grid;grid-template-columns:minmax(0,320px) minmax(0,1fr) minmax(0,320px);gap:18px;align-items:start;margin-top:8px}
+  .colE,.colD{display:flex;flex-direction:column;gap:14px}
+  [data-tab]{display:block}
+  .palco{height:min(60vh,520px)}
+  .paineis{margin-top:0}
+}
+@media(prefers-reduced-motion:reduce){.mira svg{animation:none}}
+</style>
+</head>
+<body data-state="espera">
+<div class="app">
+<header>
+  <div class="logo"><svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="15" fill="none" stroke="#4fd8ff" stroke-width="3" stroke-dasharray="70 24" stroke-linecap="round"/><circle cx="20" cy="20" r="7" fill="#4fd8ff" opacity=".85"/></svg><h1>J.A.R.V.I.S</h1></div>
+  <button class="pill" id="modo" type="button"><i></i><span>Desconectado</span></button>
+  <span class="sp"></span>
+  <div class="relogio"><b id="hora">--:--</b><small id="data"></small></div>
+</header>
+
+<div class="corpo">
+  <div class="colE paineis">
+    <section class="card" id="cPlacar" data-tab="hoje">
+      <h2>PLACAR DO DIA <span class="n" id="metaTxt"></span></h2>
+      <div class="placar">
+        <div class="anel"><svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="50" fill="none" stroke="rgba(79,216,255,.12)" stroke-width="10"/><circle id="arco" cx="60" cy="60" r="50" fill="none" stroke="#4fd8ff" stroke-width="10" stroke-linecap="round" stroke-dasharray="0 400"/></svg><div class="val"><div><b id="feitos">0/0</b><small>vídeos hoje</small></div></div></div>
+        <p id="placarFrase"></p>
+      </div>
+      <div class="semana" id="semana"></div>
+    </section>
+    <section class="card" id="cAvisos" data-tab="hoje">
+      <h2>AVISOS <span class="n" id="nAvisos"></span></h2>
+      <ul class="lista" id="avisos"></ul>
+    </section>
+  </div>
+
+  <main class="centro">
+    <div class="palco" id="palco">
+      <canvas id="nucleo" aria-label="Núcleo do Jarvis"></canvas>
+      <div class="mira"><svg viewBox="0 0 200 200" aria-hidden="true"><circle cx="100" cy="100" r="97" fill="none" stroke="#4fd8ff" stroke-width=".6" stroke-dasharray="1 5"/><circle cx="100" cy="100" r="92" fill="none" stroke="#4fd8ff" stroke-width=".4" stroke-dasharray="40 14 4 14" opacity=".7"/><path d="M100 2v8M100 190v8M2 100h8M190 100h8" stroke="#ff9a3d" stroke-width="1.2"/></svg></div>
+      <div class="estado"><b id="estadoTxt">EM ESPERA</b></div>
+    </div>
+    <div class="legenda" id="legenda" aria-live="polite"></div>
+    <canvas class="onda" id="onda" aria-hidden="true"></canvas>
+    <form class="cmd" id="form">
+      <button class="mic" id="mic" type="button" aria-label="Falar com o Jarvis"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+      <div class="caixa"><input id="entrada" autocomplete="off" enterkeyhint="send" placeholder="Fale ou digite um comando…" aria-label="Comando"><button class="enviar" type="submit" aria-label="Enviar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M5 12h13M13 6l6 6-6 6"/></svg></button></div>
+    </form>
+    <div class="dicas" id="dicas"></div>
+  </main>
+
+  <div class="colD paineis">
+    <section class="card" id="cFila" data-tab="producao">
+      <h2>FILA DE PRODUÇÃO <span class="n" id="nFila"></span></h2>
+      <ul class="lista" id="fila"></ul>
+    </section>
+    <section class="card" id="cTemas" data-tab="producao">
+      <h2>BANCO DE TEMAS</h2>
+      <div class="tema"><small>Próximo tema</small><span id="proxTema"></span></div>
+      <div class="barra"><i id="barTemas"></i></div>
+      <div class="lin"><span id="temasDisp"></span><span id="temasTot"></span></div>
+    </section>
+    <section class="card" id="cLugares" data-tab="lugares">
+      <h2>LUGARES <span class="n" id="posTxt">localização desligada</span></h2>
+      <ul class="lista" id="lugares"></ul>
+      <div class="campo"><input id="nomeLugar" placeholder="Nome (ex.: casa)" aria-label="Nome do lugar" maxlength="60"><button class="btn pri" id="salvarLugar" type="button">Salvar aqui</button></div>
+    </section>
+    <section class="card" id="cSistema" data-tab="sistema">
+      <h2>SISTEMA</h2>
+      <ul class="lista" id="con"></ul>
+      <div class="linha">
+        <button class="btn pri" id="bPiloto" type="button">Modo pilotagem</button>
+        <button class="btn" id="bEfeitos" type="button">Efeitos: altos</button>
+        <button class="btn" id="bAjustes" type="button">Ajustes de bateria</button>
+      </div>
+    </section>
+  </div>
+</div>
+</div>
+
+<nav class="abas" role="tablist" aria-label="Seções">
+  <button role="tab" data-ir="hoje" aria-selected="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg>Hoje</button>
+  <button role="tab" data-ir="producao" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10 9l5 3-5 3z"/></svg>Produção</button>
+  <button role="tab" data-ir="lugares" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></svg>Lugares</button>
+  <button role="tab" data-ir="sistema" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg>Sistema</button>
+</nav>
+
+<div class="piloto" id="piloto" aria-label="Modo pilotagem">
+  <b class="hud" style="letter-spacing:.2em;color:var(--cy)">MODO PILOTAGEM</b>
+  <button class="grande" id="micGrande" type="button" aria-label="Falar com o Jarvis"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+  <div class="fala" id="falaPiloto">Toque no círculo e fale.</div>
+  <div class="rodape" id="rodaPiloto"></div>
+  <button class="btn" id="sairPiloto" type="button">Sair do modo pilotagem</button>
+</div>
+
+<div class="toast" id="toast" role="status"></div>
+<div class="veu" id="veu"><form class="card" id="fCon"><h2>CONECTAR AO SUPABASE</h2><p>Cole o token do painel. Ele fica salvo só neste aparelho.</p><div class="campo"><input id="tok" autocomplete="off" spellcheck="false" placeholder="token do painel" aria-label="Token do painel"></div><div class="linha" style="justify-content:flex-end"><button class="btn" type="button" id="sairCon">Desconectar</button><button class="btn" type="button" id="fecharCon">Cancelar</button><button class="btn pri" type="submit">Conectar</button></div></form></div>
+
+<script type="importmap">{"imports":{"three":"./vendor/three/three.module.js","three/addons/":"./vendor/three/addons/","@capacitor/core":"./vendor/capacitor-core.js"}}</script>
+<script type="module" src="app.js"></script>
+<script type="module" src="nucleo.js"></script>
+</body>
+</html>

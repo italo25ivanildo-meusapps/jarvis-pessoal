@@ -1,0 +1,10 @@
+{
+  "name": "J.A.R.V.I.S pessoal",
+  "short_name": "Jarvis",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#040b17",
+  "theme_color": "#040b17",
+  "lang": "pt-BR",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
+}

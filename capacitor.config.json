@@ -1,0 +1,12 @@
+{
+  "appId": "br.dev.italo.jarvis",
+  "appName": "Jarvis",
+  "webDir": "www",
+  "android": {
+    "allowMixedContent": false,
+    "backgroundColor": "#040b17"
+  },
+  "plugins": {
+    "SplashScreen": { "launchShowDuration": 0 }
+  }
+}

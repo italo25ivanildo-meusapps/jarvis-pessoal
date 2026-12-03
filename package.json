@@ -1,0 +1,20 @@
+{
+  "name": "jarvis-pessoal",
+  "version": "0.1.0",
+  "private": true,
+  "description": "J.A.R.V.I.S pessoal: painel falante com voz Jarvis BR, placar do Novel Dark, lugares e controle do celular.",
+  "scripts": {
+    "vendor": "node scripts/vendor.mjs",
+    "sync": "npm run vendor && npx cap sync android"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^9.0.0"
+  },
+  "dependencies": {
+    "@capacitor-community/speech-recognition": "^8.0.0",
+    "@capacitor/android": "^9.0.0",
+    "@capacitor/core": "^9.0.0",
+    "@capacitor/geolocation": "^9.0.0",
+    "three": "^0.160.0"
+  }
+}

@@ -1,0 +1,83 @@
+name: App Android (APK e AAB)
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  compilar:
+    runs-on: ubuntu-latest
+    env:
+      TEM_CHAVE: ${{ secrets.JARVIS_KEYSTORE_BASE64 != '' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Instalar dependências e preparar a página
+        run: |
+          npm ci
+          npm run vendor
+          npx cap sync android
+
+      - name: Recuperar a chave de assinatura
+        if: env.TEM_CHAVE == 'true'
+        run: echo "${{ secrets.JARVIS_KEYSTORE_BASE64 }}" | base64 -d > "$RUNNER_TEMP/jarvis.keystore"
+
+      - name: Compilar
+        working-directory: android
+        env:
+          JARVIS_KEYSTORE_PATH: ${{ env.TEM_CHAVE == 'true' && format('{0}/jarvis.keystore', runner.temp) || '' }}
+          JARVIS_KEYSTORE_PASSWORD: ${{ secrets.JARVIS_KEYSTORE_PASSWORD }}
+          JARVIS_KEY_ALIAS: ${{ secrets.JARVIS_KEY_ALIAS }}
+          JARVIS_KEY_PASSWORD: ${{ secrets.JARVIS_KEY_PASSWORD }}
+        run: |
+          chmod +x gradlew
+          if [ "$TEM_CHAVE" = "true" ]; then
+            ./gradlew --no-daemon assembleRelease bundleRelease
+          else
+            echo "::warning::Sem a chave de assinatura nos segredos: gerando só o APK de depuração."
+            ./gradlew --no-daemon assembleDebug
+          fi
+
+      - name: Juntar os arquivos
+        run: |
+          mkdir -p saida
+          if [ "$TEM_CHAVE" = "true" ]; then
+            cp android/app/build/outputs/apk/release/app-release.apk "saida/jarvis-v0.1.${{ github.run_number }}.apk"
+            cp android/app/build/outputs/bundle/release/app-release.aab "saida/jarvis-v0.1.${{ github.run_number }}.aab"
+          else
+            cp android/app/build/outputs/apk/debug/app-debug.apk "saida/jarvis-v0.1.${{ github.run_number }}-teste.apk"
+          fi
+          ls -la saida
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jarvis-android-${{ github.run_number }}
+          path: saida/*
+
+      - name: Publicar na página de versões (Releases)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v0.1.${{ github.run_number }}
+          name: Jarvis v0.1.${{ github.run_number }}
+          files: saida/*
+          prerelease: ${{ env.TEM_CHAVE != 'true' }}
+          body: |
+            Baixe o arquivo **.apk** no celular e toque para instalar.
+            ${{ env.TEM_CHAVE == 'true' && 'Versão assinada: atualiza por cima da anterior.' || 'Versão de teste (sem a chave): para atualizar, desinstale a anterior antes.' }}
