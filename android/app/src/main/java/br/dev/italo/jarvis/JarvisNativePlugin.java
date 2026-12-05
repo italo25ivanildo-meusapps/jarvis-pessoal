@@ -1,7 +1,14 @@
 package br.dev.italo.jarvis;
 
+import android.Manifest;
+import android.app.NotificationManager;
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.os.Build;
+import android.os.PowerManager;
 import android.media.AudioManager;
 import android.net.Uri;
 import android.os.SystemClock;
@@ -13,15 +20,181 @@ import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
+import com.getcapacitor.PermissionState;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import com.getcapacitor.annotation.Permission;
+import com.getcapacitor.annotation.PermissionCallback;
 
 /**
  * Funções do celular que a página sozinha não consegue fazer:
  * volume do sistema, teclas de mídia (controlam Spotify, YouTube Music etc.),
  * manter a tela ligada e abrir os ajustes de bateria do app.
  */
-@CapacitorPlugin(name = "JarvisNative")
+@CapacitorPlugin(name = "JarvisNative", permissions = {
+        @Permission(alias = "microfone", strings = { Manifest.permission.RECORD_AUDIO }),
+        @Permission(alias = "notificacoes", strings = { "android.permission.POST_NOTIFICATIONS" })
+})
 public class JarvisNativePlugin extends Plugin {
+
+    @Override
+    public void load() { Pilotagem.plugin = this; }
+
+    /** Envia um evento para a página. Devolve false se a página não está escutando. */
+    boolean emitir(String evento, String valor) {
+        if (!hasListeners(evento)) return false;
+        JSObject d = new JSObject();
+        d.put("valor", valor);
+        d.put("texto", valor);
+        notifyListeners(evento, d, true);
+        return true;
+    }
+
+    /* ---------------- Modo pilotagem ---------------- */
+
+    /** ligar: true/false. token, url e chave: para o serviço falar com a voz Jarvis e achar os lugares salvos. */
+    @PluginMethod
+    public void pilotagem(PluginCall call) {
+        boolean ligar = Boolean.TRUE.equals(call.getBoolean("ligar", true));
+        Context c = getContext();
+        if (ligar) {
+            SharedPreferences.Editor e = c.getSharedPreferences(Pilotagem.PREFS, Context.MODE_PRIVATE).edit();
+            if (call.getString("token") != null) e.putString("token", call.getString("token"));
+            if (call.getString("url") != null) e.putString("url", call.getString("url"));
+            if (call.getString("chave") != null) e.putString("chave", call.getString("chave"));
+            e.apply();
+            Intent i = new Intent(c, Pilotagem.class).setAction(Pilotagem.INICIAR);
+            if (Build.VERSION.SDK_INT >= 26) c.startForegroundService(i); else c.startService(i);
+        } else {
+            c.startService(new Intent(c, Pilotagem.class).setAction(Pilotagem.PARAR));
+        }
+        JSObject r = new JSObject();
+        r.put("ligada", ligar);
+        call.resolve(r);
+    }
+
+    /** Fala pela voz nativa da pilotagem (funciona com o app em segundo plano). */
+    @PluginMethod
+    public void falar(PluginCall call) {
+        String t = call.getString("texto", "");
+        Pilotagem.anunciar(t);
+        call.resolve();
+    }
+
+    /** Abre o microfone da pilotagem (mesmo efeito do botão do capacete). */
+    @PluginMethod
+    public void ouvir(PluginCall call) {
+        Pilotagem p = Pilotagem.ativa;
+        if (p == null) { call.reject("pilotagem desligada"); return; }
+        p.ouvir(false);
+        call.resolve();
+    }
+
+    /** Liga/desliga a palavra "Ei, Járvis" (escuta offline enquanto a pilotagem está ligada). */
+    @PluginMethod
+    public void palavra(PluginCall call) {
+        boolean ligar = Boolean.TRUE.equals(call.getBoolean("ligar", true));
+        Pilotagem.configurarPalavra(getContext(), ligar);
+        JSObject r = new JSObject();
+        r.put("palavra", ligar);
+        call.resolve(r);
+    }
+
+    /** O que falta liberar para a pilotagem funcionar por voz. */
+    @PluginMethod
+    public void permissoes(PluginCall call) {
+        Context c = getContext();
+        JSObject r = new JSObject();
+        r.put("microfone", c.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED);
+        r.put("notificacoes", Build.VERSION.SDK_INT < 33 || c.checkSelfPermission("android.permission.POST_NOTIFICATIONS") == PackageManager.PERMISSION_GRANTED);
+        String lista = Settings.Secure.getString(c.getContentResolver(), "enabled_notification_listeners");
+        r.put("leitor", lista != null && lista.contains(c.getPackageName()));
+        r.put("sobreposicao", Build.VERSION.SDK_INT < 29 || Settings.canDrawOverlays(c));
+        PowerManager pm = (PowerManager) c.getSystemService(Context.POWER_SERVICE);
+        r.put("bateria", pm != null && pm.isIgnoringBatteryOptimizations(c.getPackageName()));
+        long em = c.getSharedPreferences(Pilotagem.PREFS, Context.MODE_PRIVATE).getLong("capacete_em", 0);
+        r.put("capacete", em);
+        r.put("ligada", Pilotagem.ligada());
+        r.put("palavra", Pilotagem.palavraLigada(c));
+        call.resolve(r);
+    }
+
+    @PluginMethod
+    public void pedirPermissoes(PluginCall call) {
+        if (getPermissionState("microfone") != PermissionState.GRANTED || getPermissionState("notificacoes") != PermissionState.GRANTED) {
+            requestAllPermissions(call, "aposPermissoes");
+        } else permissoes(call);
+    }
+
+    @PermissionCallback
+    private void aposPermissoes(PluginCall call) { permissoes(call); }
+
+    /** qual: "leitor" | "sobreposicao" | "bateria" | "assistente" */
+    @PluginMethod
+    public void abrirAjuste(PluginCall call) {
+        Context c = getContext();
+        String qual = call.getString("qual", "");
+        Intent i;
+        switch (qual) {
+            case "leitor":
+                i = Build.VERSION.SDK_INT >= 30
+                        ? new Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
+                            .putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, new ComponentName(c, JarvisNotificacoes.class).flattenToString())
+                        : new Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS");
+                break;
+            case "sobreposicao":
+                i = new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + c.getPackageName()));
+                break;
+            case "bateria":
+                i = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + c.getPackageName()));
+                break;
+            case "assistente":
+                i = new Intent(Settings.ACTION_VOICE_INPUT_SETTINGS);
+                break;
+            default:
+                i = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + c.getPackageName()));
+        }
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        try { c.startActivity(i); }
+        catch (Exception e) {
+            c.startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + c.getPackageName())).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        }
+        call.resolve();
+    }
+
+    /* ---------------- downloads ---------------- */
+
+    /** url: opcional. Sem url, usa o link copiado (área de transferência). */
+    @PluginMethod
+    public void baixar(PluginCall call) {
+        String url = Baixador.extrairLink(call.getString("url"));
+        if (url == null) {
+            android.content.ClipboardManager cb = (android.content.ClipboardManager) getContext().getSystemService(Context.CLIPBOARD_SERVICE);
+            if (cb != null && cb.hasPrimaryClip() && cb.getPrimaryClip().getItemCount() > 0)
+                url = Baixador.extrairLink(cb.getPrimaryClip().getItemAt(0).coerceToText(getContext()));
+        }
+        if (url == null) { call.reject("sem link"); return; }
+        Baixador.baixar(getContext(), url);
+        JSObject r = new JSObject();
+        r.put("url", url);
+        call.resolve(r);
+    }
+
+    /** acao: "conectar" (abre o login da conta secundária) | "desconectar" | "estado". */
+    @PluginMethod
+    public void instagram(PluginCall call) {
+        Context c = getContext();
+        String acao = call.getString("acao", "estado");
+        if ("conectar".equals(acao)) {
+            c.startActivity(new Intent(c, InstagramLoginActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        } else if ("desconectar".equals(acao)) {
+            InstagramLoginActivity.desconectar(c);
+        }
+        JSObject r = new JSObject();
+        r.put("conectado", InstagramLoginActivity.conectado(c));
+        call.resolve(r);
+    }
+
+    /* ---------------- volume, mídia e tela ---------------- */
 
     private AudioManager audio() {
         return (AudioManager) getContext().getSystemService(Context.AUDIO_SERVICE);

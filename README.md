@@ -23,6 +23,20 @@ a chave da ElevenLabs fica nos segredos do Supabase e a chave de assinatura fica
 - "Aumenta / abaixa o volume" · "volume em 50"
 - "Próxima música" · "música anterior" · "pausa a música" · "toca a música"
 - "Modo pilotagem"
+- "Pode repetir?" (repete sem gastar crédito de voz)
+- "Anota que ..." (o Jarvis aprende o fato e responde sozinho depois)
+- "Pesquisa ..." / "Procura na internet ..." (pesquisa na web pela Groq e narra a resposta)
+- "Placar do Sport" / "Próximo jogo do Palmeiras" / "Jogos de hoje da Série A"
+- "Ei, Járvis" (com a pilotagem ligada, sem tocar no celular)
+- Qualquer outra pergunta vai para a IA (Groq), que responde, executa, anota ou pesquisa
+- "Baixa esse vídeo" (link copiado) ou Compartilhar → "Jarvis (baixar vídeo)": salva na galeria em Filmes/Jarvis
+
+## Cérebro (Bloco A, sem IA)
+
+Quando nenhum comando fixo serve, o app consulta `jarvis_cerebro` no Supabase:
+1. **intencoes**: frases que ele já aprendeu (tolera erro de transcrição) viram uma ação.
+2. **conhecimento**: fatos ensinados por voz ou pelo Claude (`ensinar_jarvis`), com busca em português.
+3. Se nada servir, responde que não sabe. No Bloco B essa parte vai para a IA (Groq, com Gemini de reserva), que também grava em `intencoes` o que resolver.
 
 ## Instalar no celular
 

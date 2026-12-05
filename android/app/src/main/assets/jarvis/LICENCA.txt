@@ -1,0 +1,4 @@
+Modelos do openWakeWord (https://github.com/dscripka/openWakeWord), v0.5.1:
+melspectrogram.onnx, embedding_model.onnx e hey_jarvis.onnx (hey_jarvis_v0.1.onnx).
+Código sob licença Apache 2.0; consulte o repositório para os termos dos modelos pré-treinados.
+Modelos pré-treinados (incluindo hey_jarvis): CC BY-NC-SA 4.0, ou seja, uso pessoal/não comercial.

@@ -61,7 +61,8 @@ function render() {
     ['Claude (conector)', !!ST.ultimo, ST.ultimo ? 'último registro ' + ST.ultimo : 'sem registros'],
     ['Voz Jarvis BR', ST.voz === true, ST.voz === true ? 'ativa' : (ST.voz || 'aguardando 1ª fala')],
     ['Localização', !!ST.pos, ST.pos ? 'ativa' : 'desligada'],
-    ['App do celular', NATIVO, NATIVO ? 'volume e música ok' : 'versão web']
+    ['App do celular', NATIVO, NATIVO ? 'volume e música ok' : 'versão web'],
+    ...(NATIVO ? [['Instagram (downloads)', !!ST.insta, ST.insta ? 'conta secundária conectada' : 'diga "conectar Instagram"']] : [])
   ];
   $('#con').innerHTML = con.map(([n, ok, t]) => `<li><span class="luz${ok ? ' ok' : ''}"></span><span class="t">${esc(n)}</span><span class="etq">${esc(t)}</span></li>`).join('');
 }
@@ -205,7 +206,10 @@ function semVoz(sp) { // sem áudio: acende a legenda no ritmo de leitura
   setState('respondendo'); let i = 0;
   const t = setInterval(() => { if (sp[i]) sp[i].classList.add('on'); JV.target = 1; if (++i > sp.length) { clearInterval(t); setState('espera'); } }, 280);
 }
+let ultimaFala = '';
 async function falar(txt) {
+  ultimaFala = txt;
+  if (NATIVO && pilotando && document.hidden) { mostrar(txt); Cel.falar({ texto: txt }).catch(() => { }); return; }
   const id = ++falaId, sp = mostrar(txt);
   if (vsrc) { try { vsrc.stop(); } catch (e) { } vsrc = null; }
   try {
@@ -234,14 +238,114 @@ const rasc = () => D.fila.filter(v => v.e === 'rascunho').length;
 function bomDia() { if (!ST.sb) return `${saud()}, senhor. Ainda não estou conectado aos seus dados.`; return `${saud()}, senhor. ${textoPlacar()} Há ${D.temasDisp} ${D.temasDisp === 1 ? 'tema disponível' : 'temas disponíveis'} no banco${rasc() ? ` e ${rasc()} em rascunho no TikTok` : ''}.`; }
 const norm = s => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
 // Cada regra: [teste, ação]; a ação devolve texto ou {texto, silencioso}.
+/* ---------------- cérebro (Bloco A) ---------------- */
+let esperandoPergunta = false;
+// "Pesquisa quem ganhou o jogo do Sport", "Procura na internet...", "Olha no Google...", "Pesquisa no Claude..."
+const GATILHO_WEB = /^(?:(?:pesquisa|pesquise|procura|procure|busca|busque)(?:\s+(?:no claude|na internet|na web|no google|pra mim|ai))?|(?:olha|olhe|ve|veja)\s+(?:no claude|na internet|na web|no google))\b[\s,:.]*(.*)$/;
+async function pesquisarWeb(pergunta) {
+  pergunta = String(pergunta || '').trim().replace(/^(que|se|sobre)\s+/i, '');
+  if (!pergunta) { esperandoPergunta = true; return 'O que devo pesquisar, senhor?'; }
+  if (!TOKEN) return 'Preciso estar conectado ao Supabase para isso, senhor.';
+  falar('Pesquisando, senhor.');
+  try {
+    const r = await funcao('pesquisar', { pergunta });
+    const d = await r.json().catch(() => ({}));
+    if (r.ok && d.resposta) return d.resposta;
+    return r.status === 429 ? 'Acabaram as pesquisas de hoje, senhor.' : 'Não consegui pesquisar agora, senhor.';
+  } catch (e) { return 'Sem conexão para pesquisar, senhor.'; }
+}
+async function anotar(fato) {
+  fato = String(fato || '').trim().replace(/[.!]+$/, '');
+  if (!fato) return 'O que devo anotar, senhor?';
+  if (!TOKEN) return 'Preciso estar conectado ao Supabase para isso, senhor.';
+  const titulo = fato.split(/\s+/).slice(0, 6).join(' ');
+  try { await rpc('jarvis_ensinar', { p_token: TOKEN, p_titulo: titulo, p_texto: pt(fato.charAt(0).toUpperCase() + fato.slice(1)), p_tags: [], p_fonte: 'voz' }); } catch (e) { return 'Não consegui anotar, senhor.'; }
+  return 'Anotado, senhor.';
+}
+// O cérebro devolve uma ação; cada ação vira a frase do comando fixo equivalente.
+const ACOES = {
+  meta: () => 'placar de hoje', tema: () => 'proximo tema', fila: () => 'como esta a fila', bom_dia: () => 'bom dia',
+  repetir: () => 'pode repetir', piloto: () => 'modo pilotagem',
+  rota: a => a.destino ? 'quanto falta ate ' + a.destino : null,
+  volume: a => a.percentual != null ? 'volume em ' + a.percentual : (a.direcao || a.acao) === 'descer' ? 'abaixa o volume' : 'aumenta o volume',
+  midia: a => ({ proxima: 'proxima musica', anterior: 'musica anterior', pausar: 'pausa a musica', tocar: 'toca a musica' }[a.musica || a.acao] || null),
+  baixar: () => 'baixa esse video',
+  jogo: a => a.time ? 'placar do ' + a.time : null,
+};
+// Placar de futebol (função "placar", ESPN pública). "placar"/"placar de hoje" sem time continua sendo a meta de vídeos.
+const PLACAR_TIME = /^(?:e\s+)?(?:placar|resultado|jogo|como (?:esta|ta|foi) o jogo|quanto (?:esta|ta|foi)(?: o jogo)?|(?:qual o |quando e o )?(?:proximo|ultimo) jogo|quem ganhou o jogo|o \w+ ganhou|o \w+ joga quando)\s+(?:do|da|de|dos)\s+(.+?)\??$/;
+const JOGOS_HOJE = /^(?:quais (?:sao )?os )?jogos (?:de )?hoje(?:\s+(?:da|do|na|no|pela|pelo)\s+(.+?))?\??$|^tem jogo hoje/;
+async function placarFutebol(corpo) {
+  if (!TOKEN) return 'Preciso estar conectado ao Supabase para isso, senhor.';
+  try { const r = await funcao('placar', corpo); const d = await r.json().catch(() => ({})); return d.texto || 'Não consegui ver o placar agora, senhor.'; }
+  catch (e) { return 'Sem conexão para ver o placar, senhor.'; }
+}
+function executarAcao(acao, args) {
+  const frase = ACOES[acao] && ACOES[acao](args || {});
+  const c = frase && CMDS.find(([teste]) => teste(norm(frase)));
+  return c ? c[1](norm(frase), frase) : null;
+}
+// Camada 2: IA (Groq) pela função "pensar". Responde, executa um comando, anota ou pesquisa na web.
+async function pensarIA(orig) {
+  if (!TOKEN || !ST.sb) return null;
+  const espera = setTimeout(() => falar('Um momento, senhor.'), 1800);
+  try {
+    if (NATIVO && (!ST.pos || Date.now() - ST.pos.t > 30 * 60 * 1000))
+      await Promise.race([posicao(), new Promise(ok => setTimeout(ok, 2500))]).catch(() => { });
+    const pos = ST.pos && Date.now() - ST.pos.t < 30 * 60 * 1000 ? { lat: ST.pos.lat, lng: ST.pos.lng } : {};
+    const r = await funcao('pensar', { texto: orig, ...pos });
+    const d = await r.json().catch(() => ({}));
+    if (d.tipo === 'acao') return executarAcao(d.acao, d.args);
+    if (d.texto) return d.texto;
+    if (r.status === 429) return 'Acabou a cota da IA por hoje, senhor.';
+    return null;
+  } catch (e) { return null; } finally { clearTimeout(espera); }
+}
+// "Esquece isso" / "não era isso": desfaz a última frase que a IA ensinou ao cérebro.
+async function esquecer() {
+  if (!TOKEN || !ST.sb) return 'Ainda não estou conectado aos seus dados, senhor.';
+  try {
+    const r = await rpc('jarvis_esquecer', { p_token: TOKEN });
+    return r?.apagou ? `Esquecido, senhor. Não vou mais ligar "${r.frase}" a essa ação.` : 'Não há nada aprendido para esquecer, senhor.';
+  } catch (e) { return 'Não consegui esquecer agora, senhor.'; }
+}
+async function consultarCerebro(orig) {
+  if (!TOKEN || !ST.sb) return null;
+  let r; try { r = await rpc('jarvis_cerebro', { p_token: TOKEN, p_texto: orig }); } catch (e) { return null; }
+  if (r?.tipo === 'fato') return r.texto;
+  if (r?.tipo === 'acao' && ACOES[r.acao]) return executarAcao(r.acao, r.args);
+  return null; // nao_sei: vai para a IA
+}
+
 const CMDS = [
+  [t => GATILHO_WEB.test(t), t => pesquisarWeb(t.match(GATILHO_WEB)[1])],
+  [t => /^(pode )?repet|^repete|o que (voce|vc) (disse|falou)|^(como|hein)\??$/.test(t), () => ultimaFala || 'Ainda não disse nada, senhor.'],
+  [t => /^(esquece|esqueca)( isso| essa| o que (voce )?aprendeu)?$|^(nao|n) (era|e) (isso|essa)\b|^(voce )?entendeu errado$/.test(t.replace(/[.,!?]/g, '').trim()), () => esquecer()],
+  [t => /^(anota|anote|lembra|lembre|guarda|guarde|grava|grave)\s+(ai\s+|pra mim\s+)?que\s+.+/.test(t), (t, orig) => anotar(orig.replace(/^\S+\s+(a[ií]\s+|pra mim\s+)?que\s+/i, ''))],
   [t => /^(bom dia|boa tarde|boa noite|resumo|briefing)/.test(t), () => { acende('#cPlacar'); return bomDia(); }],
-  [t => /(salv|grav|marc)\w*\s.*\bcomo\s+(.+)/.test(t), (t, orig) => salvarLugar(orig.replace(/^.*\bcomo\s+/i, ''))],
-  [t => /(quanto|quantos|qual|que distancia|distancia).*(falta|tempo|km|quilometro|distancia|longe|demora)/.test(t) || /^(e )?(pra|ate) (casa|o trabalho)/.test(t),
-    (t, orig) => { const m = norm(orig).match(/(?:ate|pra|para|de|do|da)\s+(?:a |o |minha |meu |o meu |a minha )?([^?]+?)\??$/); const alvo = m ? m[1] : (D.lugares.find(l => t.includes(norm(l.nome)))?.nome || 'casa'); return quantoFalta(alvo); }],
+  // Só salva lugar quando a frase deixa claro que é a posição atual ("salvar aqui como casa").
+  [t => /(salv|grav|marc)\w*\s+(aqui|este lugar|esse lugar|onde estou|minha localizacao|a localizacao)\b.*\bcomo\s+(.+)/.test(t), (t, orig) => salvarLugar(orig.replace(/^.*\bcomo\s+/i, ''))],
+  [t => PLACAR_TIME.test(t) && !/^(hoje|dia|canal|videos?|semana)$/.test(t.match(PLACAR_TIME)[1]), t => { acende('#cPlacar'); return placarFutebol({ time: t.match(PLACAR_TIME)[1] }); }],
+  [t => JOGOS_HOJE.test(t), t => placarFutebol({ hoje: true, liga: (t.match(JOGOS_HOJE) || [])[1] || '' })],
   [t => /\btema/.test(t), () => { acende('#cTemas'); return ST.sb && D.proximoTema ? `Próximo tema: ${pt(D.proximoTema)} Restam ${D.temasDisp}.` : 'Ainda não tenho temas sincronizados, senhor.'; }],
-  [t => /(placar|meta|quantos videos)/.test(t), () => { acende('#cPlacar'); return ST.sb ? textoPlacar() : 'Ainda não estou conectado aos seus dados, senhor.'; }],
+  [t => /(placar|\bmeta\b|quantos videos)/.test(t), () => { acende('#cPlacar'); return ST.sb ? textoPlacar() : 'Ainda não estou conectado aos seus dados, senhor.'; }],
   [t => /\bfila\b|producao/.test(t), () => { acende('#cFila'); const p = D.fila.filter(v => v.e === 'pronto').length; return D.fila.length ? `Nos últimos registros: ${p} prontos, ${rasc()} em rascunho e ${D.fila.length - p - rasc()} postados.` : 'Nenhum vídeo registrado ainda, senhor.'; }],
+  [t => !/\bvideo/.test(t) && /(quanto|quantos|qual|que distancia|distancia).*(falta|tempo|km|quilometro|distancia|longe|demora)/.test(t) || /^(e )?(pra|ate) (casa|o trabalho)/.test(t),
+    (t, orig) => { const m = norm(orig).match(/(?:ate|pra|para|de|do|da)\s+(?:a |o |minha |meu |o meu |a minha )?([^?]+?)\??$/); const alvo = m ? m[1] : (D.lugares.find(l => t.includes(norm(l.nome)))?.nome || 'casa'); return quantoFalta(alvo); }],
+  [t => /\b(conect|login|entra|logar)\w*\s+(n?[ao]\s+)?(conta\s+d[oa]\s+)?instagram/.test(t), async () => {
+    if (!NATIVO) return 'Isso só funciona no app do celular, senhor.';
+    await Cel.instagram({ acao: 'conectar' }).catch(() => { });
+    return 'Entre com a conta secundária do Instagram, senhor.';
+  }],
+  [t => /(desconect|sair|tira)\w*\s+(d?o\s+)?instagram/.test(t), async () => {
+    if (!NATIVO) return 'Isso só funciona no app do celular, senhor.';
+    await Cel.instagram({ acao: 'desconectar' }).catch(() => { });
+    ST.insta = false; render(); return 'Instagram desconectado do Jarvis.';
+  }],
+  [t => /^(baix|salv|grav)\w*\s+(esse|este|o|aquele)?\s*(video|reels?|link)/.test(t), async () => {
+    if (!NATIVO) return 'Baixar vídeos só funciona no app do celular, senhor.';
+    try { await Cel.baixar({}); return 'Baixando o vídeo do link copiado.'; } catch (e) { return 'Copie o link do vídeo primeiro, senhor, ou use Compartilhar e escolha Jarvis.'; }
+  }],
   [t => /volume\s*(?:em|para|no|a|pra)?\s*(\d{1,3})/.test(t), async t => ({ texto: await volume('definir', Math.min(100, +t.match(/(\d{1,3})/)[1])), silencioso: true })],
   [t => /(aument|sobe|mais alto)/.test(t) && !/tema/.test(t), async () => ({ texto: await volume('subir'), silencioso: true })],
   [t => /(abaix|diminu|baixa|mais baixo)/.test(t), async () => ({ texto: await volume('descer'), silencioso: true })],
@@ -255,10 +359,15 @@ async function executar(texto) {
   const orig = String(texto || '').trim(); if (!orig) return;
   const t = norm(orig).replace(/^(ei,?\s*)?jarvis[,.]?\s*/, '');
   setState('processando'); $('#legenda').textContent = '“' + orig + '”';
-  const c = CMDS.find(([teste]) => teste(t));
+  const limpo = orig.replace(/^(ei,?\s*)?jarvis[,.]?\s*/i, '');
   let r;
-  try { r = c ? await c[1](t, orig.replace(/^(ei,?\s*)?jarvis[,.]?\s*/i, '')) : 'Ainda não sei fazer isso, senhor. Peça o bom dia, o placar, o próximo tema, a distância até um lugar, ou para mudar a música e o volume.'; }
-  catch (e) { r = 'Algo deu errado: ' + e.message; }
+  try {
+    if (esperandoPergunta) { esperandoPergunta = false; r = /^(cancela|deixa|esquece|nada)/.test(t) ? 'Cancelado, senhor.' : await pesquisarWeb(limpo); }
+    else {
+      const c = CMDS.find(([teste]) => teste(t));
+      r = c ? await c[1](t, limpo) : (await consultarCerebro(limpo)) ?? (await pensarIA(limpo)) ?? 'Não consegui responder agora, senhor. Diga "pesquisa" e a pergunta, ou "anota que" para eu aprender.';
+    }
+  } catch (e) { r = 'Algo deu errado: ' + e.message; }
   if (typeof r === 'object') responder(r.texto, r.silencioso); else responder(r);
 }
 $('#form').addEventListener('submit', e => { e.preventDefault(); const i = $('#entrada'); executar(i.value); i.value = ''; i.blur(); });
@@ -296,13 +405,50 @@ function pararDeOuvir(executarFala) {
   if (executarFala && t) executar(t); else { setState('espera'); if (!t) mostrar(''); }
 }
 $('#mic').addEventListener('click', ouvir);
-$('#micGrande').addEventListener('click', ouvir);
+$('#micGrande').addEventListener('click', () => { if (NATIVO && pilotando) Cel.ouvir().catch(() => ouvir()); else ouvir(); });
 
 /* ---------------- modo pilotagem ---------------- */
 let pilotando = false, leveAntes = false;
 function atualizarRodape() { if (!pilotando) return; const p = ST.pos; $('#rodaPiloto').textContent = p ? (p.speed != null ? Math.round(p.speed * 3.6) + ' km/h' : 'localização ativa') : 'buscando localização…'; }
-async function modoPiloto(ligar) {
+// Checklist do que falta liberar para a pilotagem funcionar só por voz (app do celular)
+const ITENS_PILOTO = [
+  ['microfone', 'Microfone', 'permissoes'], ['notificacoes', 'Notificações do Jarvis', 'permissoes'],
+  ['leitor', 'Ler WhatsApp e ligações', 'leitor'], ['sobreposicao', 'Abrir o Maps sozinho', 'sobreposicao'],
+  ['bateria', 'Não ser fechado pela bateria', 'bateria'], ['capacete', 'Botão do capacete', 'assistente']
+];
+async function checarPiloto() {
+  if (!NATIVO) { $('#checkPiloto').innerHTML = ''; return; }
+  let p; try { p = await Cel.permissoes(); } catch (e) { return; }
+  $('#checkPiloto').innerHTML = ITENS_PILOTO.map(([k, nome, aj]) => {
+    const ok = k === 'capacete' ? p.capacete > 0 : !!p[k];
+    return `<li><span class="luz${ok ? ' ok' : ''}"></span><span class="t">${nome}</span>${ok ? '<span class="etq">ok</span>' : `<button class="btn" type="button" data-ajuste="${aj}">${k === 'capacete' ? 'Testar' : 'Liberar'}</button>`}</li>`;
+  }).join('') + `<li><span class="luz${p.palavra ? ' ok' : ''}"></span><span class="t">"Ei, Járvis" sem tocar<small>Fale com a força no JAR, como no filme</small></span><button class="btn" type="button" data-ajuste="palavra" data-ligar="${!p.palavra}">${p.palavra ? 'Desligar' : 'Ligar'}</button></li>`;
+}
+if (NATIVO) {
+  $('#checkPiloto').addEventListener('click', async e => {
+    const b = e.target.closest('button[data-ajuste]'); if (!b) return;
+    const aj = b.dataset.ajuste;
+    if (aj === 'palavra') { await Cel.palavra({ ligar: b.dataset.ligar === 'true' }).catch(() => { }); return checarPiloto(); }
+    if (aj === 'permissoes') await Cel.pedirPermissoes().catch(() => { });
+    else if (aj === 'assistente') toast('Segure o botão principal do capacete por 2 segundos. Se o Android perguntar, escolha Jarvis e "Sempre".');
+    else await Cel.abrirAjuste({ qual: aj }).catch(() => { });
+    setTimeout(checarPiloto, 800);
+  });
+  Cel.addListener('comando', d => executar(d.texto));
+  Cel.instagram({ acao: 'estado' }).then(r => { ST.insta = r.conectado; render(); }).catch(() => { });
+  Cel.addListener('instagram', () => { ST.insta = true; render(); falar('Instagram conectado, senhor.'); });
+  Cel.addListener('download', d => { const [estado, fala] = String(d.valor).split('|'); if (estado !== 'inicio') { toast(fala); if (!pilotando) falar(fala); } });
+  Cel.addListener('capacete', () => { toast('Botão do capacete reconhecido.'); checarPiloto(); });
+  Cel.addListener('pilotagem', d => { if (d.valor === 'desligada' && pilotando) modoPiloto(false, true); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && pilotando) checarPiloto(); });
+}
+async function modoPiloto(ligar, jaParou) {
   pilotando = ligar; $('#piloto').classList.toggle('on', ligar);
+  if (NATIVO && !jaParou) {
+    if (ligar) await Cel.pedirPermissoes().catch(() => { });
+    Cel.pilotagem({ ligar, token: TOKEN, url: SB_URL, chave: SB_KEY }).catch(e => toast('Pilotagem: ' + (e.message || e)));
+  }
+  if (ligar) checarPiloto();
   if (ligar) { leveAntes = JV.leve; JV.leve = true; JV.onLeve && JV.onLeve(); } else { JV.leve = leveAntes; JV.onLeve && JV.onLeve(); }
   syncEf();
   if (NATIVO) Cel.telaLigada({ ligar }).catch(() => { });

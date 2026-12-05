@@ -3,6 +3,7 @@ name: App Android (APK e AAB)
 on:
   push:
     branches: [main]
+    paths: ["www/**", "android/**", "scripts/**", "package*.json", "capacitor.config.json", ".github/workflows/android.yml"]
   workflow_dispatch:
 
 permissions:
