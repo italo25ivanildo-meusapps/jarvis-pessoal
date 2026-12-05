@@ -70,13 +70,68 @@ function render() {
 /* ---------------- Supabase ---------------- */
 const SB_URL = 'https://moveasrxlsmmxiseccpb.supabase.co', SB_KEY = 'sb_publishable_pHdNvn1SQFW5IT9C7yTlYg_RPObw_Bv';
 let TOKEN = ls.get('jv_token'), vistos = null, timer = null;
+
+/* ---------------- login do dono (Supabase Auth: e-mail + senha) ----------------
+   Além do token, o Supabase só atende quem está logado com o e-mail do dono.
+   No Android a sessão fica só no app nativo (que também a renova); no navegador, no localStorage. */
+let SESSAO = null; try { SESSAO = NATIVO ? null : JSON.parse(ls.get('jv_sessao') || 'null'); } catch (e) { }
+let renovando = null;
+async function auth(caminho, corpo, acessoTok) {
+  const h = { apikey: SB_KEY, 'Content-Type': 'application/json' };
+  if (acessoTok) h.Authorization = 'Bearer ' + acessoTok;
+  const r = await fetch(SB_URL + '/auth/v1/' + caminho, { method: 'POST', headers: h, body: JSON.stringify(corpo || {}) });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) { const e = new Error(erroLogin(d, r.status)); e.status = r.status; throw e; }
+  return d;
+}
+function erroLogin(d, st) {
+  const m = `${d.error_code || d.code || ''} ${d.msg || d.message || d.error_description || ''}`;
+  if (st === 429 || /rate|too many|over_/i.test(m)) return 'Muitas tentativas. Espere alguns minutos.';
+  if (/invalid_credentials|invalid login/i.test(m)) return 'E-mail ou senha incorretos.';
+  if (/not_confirmed|not confirmed/i.test(m)) return 'Confirme o e-mail primeiro (veja a caixa de entrada).';
+  if (/weak_password|password should/i.test(m)) return 'Senha fraca: use pelo menos 10 caracteres, com letras e números.';
+  if (/already|exists/i.test(m)) return 'Esse e-mail já tem conta. Use Entrar.';
+  if (/signup_disabled|signups not allowed/i.test(m)) return 'A criação de contas está desligada.';
+  return 'Não consegui entrar agora.';
+}
+async function guardarSessao(d) {
+  const s = d ? { a: d.access_token, r: d.refresh_token, exp: d.expires_at || Math.floor(Date.now() / 1000) + (d.expires_in || 3600) } : null;
+  if (NATIVO) { await Cel.sessao(s ? { gravar: s, url: SB_URL, chave: SB_KEY } : { limpar: true }); return; }
+  SESSAO = s; ls.set('jv_sessao', s ? JSON.stringify(s) : null);
+}
+/** Token de acesso do login (renova sozinho). null = precisa entrar de novo. */
+async function acesso() {
+  if (NATIVO) { try { return (await Cel.sessao({})).acesso || null; } catch (e) { return null; } }
+  if (!SESSAO) return null;
+  if (SESSAO.exp - 60 > Date.now() / 1000) return SESSAO.a;
+  if (!renovando) renovando = auth('token?grant_type=refresh_token', { refresh_token: SESSAO.r })
+    .then(async d => { await guardarSessao(d); return SESSAO.a; })
+    .catch(async e => { if (e.status >= 400 && e.status < 500 && e.status !== 429) await guardarSessao(null); return null; })
+    .finally(() => { renovando = null; });
+  return renovando;
+}
+async function cabecalhos() {
+  const h = { apikey: SB_KEY, 'Content-Type': 'application/json' }, a = await acesso();
+  if (a) h.Authorization = 'Bearer ' + a;
+  return h;
+}
+let avisouLogin = false;
+function pedirLogin(msg) {
+  ST.sb = false; ST.erro = 'login'; render();
+  if (!avisouLogin) { avisouLogin = true; abrirAcesso(msg || 'Entre com seu e-mail e a senha do Jarvis.'); }
+}
 async function rpc(fn, args) {
-  const r = await fetch(SB_URL + '/rest/v1/rpc/' + fn, { method: 'POST', headers: { apikey: SB_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify(args) });
-  if (!r.ok) { let m = ''; try { m = (await r.json()).message; } catch (e) { } throw new Error(/token/.test(m || '') ? 'token inválido' : (m || 'erro ' + r.status)); }
+  const r = await fetch(SB_URL + '/rest/v1/rpc/' + fn, { method: 'POST', headers: await cabecalhos(), body: JSON.stringify(args) });
+  if (!r.ok) {
+    let m = ''; try { m = (await r.json()).message || ''; } catch (e) { }
+    if (r.status === 401 || /permission denied|JWT/i.test(m)) throw new Error('login');
+    throw new Error(/token/.test(m) ? 'token inválido' : (m || 'erro ' + r.status));
+  }
   const t = await r.text(); return t ? JSON.parse(t) : null;
 }
 async function funcao(nome, corpo) {
-  const r = await fetch(SB_URL + '/functions/v1/' + nome, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: SB_KEY }, body: JSON.stringify({ token: TOKEN, ...corpo }) });
+  const r = await fetch(SB_URL + '/functions/v1/' + nome, { method: 'POST', headers: await cabecalhos(), body: JSON.stringify({ token: TOKEN, ...corpo }) });
+  if (r.status === 401) pedirLogin();
   return r;
 }
 const hm = iso => new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
@@ -95,16 +150,62 @@ async function carregar() {
     render();
     if (novos.length) { acende('#cAvisos'); if (JV.state === 'espera') { const a = novos[0]; falar(a.titulo === 'Vídeo pronto' ? `Vídeo pronto, senhor: ${pt(a.detalhe)}` : pt(a.titulo) + (a.detalhe ? ' ' + pt(a.detalhe) : '')); } }
   } catch (e) {
-    ST.sb = false; ST.erro = e.message === 'token inválido' ? 'token inválido' : 'sem acesso'; render();
-    if (e.message === 'token inválido') { TOKEN = null; ls.set('jv_token', null); toast('Token inválido. Conecte de novo.'); }
+    if (e.message === 'login') return pedirLogin();
+    ST.sb = false; ST.erro = e.message === 'token inválido' ? 'token ou login inválido' : 'sem acesso'; render();
+    if (e.message === 'token inválido' && !avisouLogin) { avisouLogin = true; abrirAcesso('Token ou login inválido. Confira o token e entre de novo.'); }
   }
 }
 async function carregarLugares() { if (!TOKEN) return; try { D.lugares = await rpc('jarvis_lugares', { p_token: TOKEN }) || []; render(); } catch (e) { } }
 function iniciar() { clearInterval(timer); render(); if (TOKEN) { carregar(); carregarLugares(); timer = setInterval(carregar, 15000); } }
-$('#modo').addEventListener('click', () => { $('#tok').value = ''; $('#veu').classList.add('on'); $('#tok').focus(); });
+/* Tela de acesso: token + e-mail + senha. Depois de 5 senhas erradas, trava 5 minutos neste aparelho
+   (o Supabase também limita as tentativas por rede, do lado do servidor). */
+function abrirAcesso(msg) {
+  $('#tok').value = ''; $('#senha').value = '';
+  $('#tok').placeholder = TOKEN ? 'token do painel (já salvo; deixe vazio)' : 'token do painel';
+  $('#conInfo').textContent = msg || 'O token fica salvo só neste aparelho. O login é o seu e-mail e a senha do Jarvis.';
+  $('#veu').classList.add('on'); (TOKEN ? $('#email') : $('#tok')).focus();
+}
+const travadoAte = () => +(ls.get('jv_trava') || 0);
+function errouSenha() {
+  const n = +(ls.get('jv_erros') || 0) + 1;
+  if (n >= 5) { ls.set('jv_trava', String(Date.now() + 5 * 60000)); ls.set('jv_erros', null); return 'Senha errada 5 vezes. Tente de novo em 5 minutos.'; }
+  ls.set('jv_erros', String(n)); return `E-mail ou senha incorretos. Restam ${5 - n} tentativas.`;
+}
+async function acessar(criar) {
+  if (Date.now() < travadoAte()) return toast(`Acesso travado. Tente em ${Math.ceil((travadoAte() - Date.now()) / 60000)} min.`);
+  const t = $('#tok').value.trim() || TOKEN, email = $('#email').value.trim(), senha = $('#senha').value;
+  if (!t) return toast('Cole o token do painel.');
+  if (!email || !senha) return toast('Digite o e-mail e a senha.');
+  if (criar && (senha.length < 10 || !/[a-z]/i.test(senha) || !/\d/.test(senha))) return toast('Senha fraca: pelo menos 10 caracteres, com letras e números.');
+  const bt = $('#fCon').querySelectorAll('button'); bt.forEach(b => b.disabled = true);
+  try {
+    if (criar) {
+      const d = await auth('signup', { email, password: senha });
+      if (!d.access_token) { $('#conInfo').textContent = 'Conta criada. Abra o e-mail de confirmação, toque no link e depois volte aqui e toque em Entrar.'; return; }
+      await guardarSessao(d);
+    } else {
+      await guardarSessao(await auth('token?grant_type=password', { email, password: senha }));
+    }
+    ls.set('jv_erros', null);
+    TOKEN = t; ls.set('jv_token', t); vistos = null; avisouLogin = false;
+    $('#senha').value = ''; $('#veu').classList.remove('on'); iniciar(); toast('Acesso liberado.');
+  } catch (e) {
+    toast(e.status === 400 && /incorretos/.test(e.message) ? errouSenha() : e.message);
+  } finally { bt.forEach(b => b.disabled = false); }
+}
+$('#modo').addEventListener('click', () => abrirAcesso());
 $('#fecharCon').addEventListener('click', () => $('#veu').classList.remove('on'));
-$('#sairCon').addEventListener('click', () => { ls.set('jv_token', null); location.reload(); });
-$('#fCon').addEventListener('submit', e => { e.preventDefault(); const t = $('#tok').value.trim(); if (!t) return; TOKEN = t; ls.set('jv_token', t); vistos = null; $('#veu').classList.remove('on'); iniciar(); });
+$('#fCon').addEventListener('submit', e => { e.preventDefault(); acessar(false); });
+$('#criarConta').addEventListener('click', () => acessar(true));
+$('#sairCon').addEventListener('click', async () => {
+  const a = await acesso(); if (a) await auth('logout?scope=local', {}, a).catch(() => { });
+  await guardarSessao(null).catch(() => { }); ls.set('jv_token', null); location.reload();
+});
+$('#sairTodos').addEventListener('click', async () => {
+  const a = await acesso();
+  if (a) { try { await auth('logout?scope=global', {}, a); } catch (e) { return toast('Não consegui encerrar as outras sessões agora.'); } }
+  await guardarSessao(null).catch(() => { }); toast('Saí de todos os aparelhos.'); setTimeout(() => location.reload(), 1200);
+});
 $('#avisos').addEventListener('click', async e => { const li = e.target.closest('li[data-id]'); if (!li || !TOKEN) return; try { await rpc('jarvis_aviso_lido', { p_token: TOKEN, p_id: +li.dataset.id }); li.remove(); carregar(); } catch (err) { toast('Não consegui marcar o aviso.'); } });
 
 /* ---------------- localização ---------------- */

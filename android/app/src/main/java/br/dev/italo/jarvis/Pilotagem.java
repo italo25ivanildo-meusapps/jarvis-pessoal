@@ -228,6 +228,9 @@ public class Pilotagem extends Service implements TextToSpeech.OnInitListener {
             c.setConnectTimeout(5000); c.setReadTimeout(12000); c.setDoOutput(true); c.setRequestMethod("POST");
             c.setRequestProperty("Content-Type", "application/json");
             if (chave != null) c.setRequestProperty("apikey", chave);
+            String login = SessaoJarvis.acesso(this);
+            if (login == null) return null;           // sem login: usa a voz do Android
+            c.setRequestProperty("Authorization", "Bearer " + login);
             JSONObject corpo = new JSONObject().put("token", token).put("texto", texto);
             try (OutputStream o = c.getOutputStream()) { o.write(corpo.toString().getBytes(StandardCharsets.UTF_8)); }
             if (c.getResponseCode() != 200) return null;
@@ -505,6 +508,8 @@ public class Pilotagem extends Service implements TextToSpeech.OnInitListener {
                     c.setConnectTimeout(5000); c.setReadTimeout(8000); c.setDoOutput(true); c.setRequestMethod("POST");
                     c.setRequestProperty("Content-Type", "application/json");
                     if (chave != null) c.setRequestProperty("apikey", chave);
+                    String login = SessaoJarvis.acesso(Pilotagem.this);
+                    if (login != null) c.setRequestProperty("Authorization", "Bearer " + login);
                     try (OutputStream o = c.getOutputStream()) { o.write(new JSONObject().put("p_token", token).toString().getBytes(StandardCharsets.UTF_8)); }
                     if (c.getResponseCode() == 200) {
                         StringBuilder sb = new StringBuilder();

@@ -49,6 +49,34 @@ public class JarvisNativePlugin extends Plugin {
         return true;
     }
 
+    /* ---------------- Login ---------------- */
+
+    /**
+     * Sessão do login (fica só no app nativo).
+     * {gravar: {a, r, exp}, url, chave} guarda; {limpar: true} apaga; {} devolve {acesso, logado}, renovando se preciso.
+     */
+    @PluginMethod
+    public void sessao(PluginCall call) {
+        final Context c = getContext();
+        new Thread(() -> {
+            try {
+                JSObject g = call.getObject("gravar");
+                if (g != null) {
+                    SessaoJarvis.gravar(c, g.getString("a"), g.getString("r"), g.getLong("exp"), call.getString("url"), call.getString("chave"));
+                } else if (Boolean.TRUE.equals(call.getBoolean("limpar", false))) {
+                    SessaoJarvis.limpar(c);
+                }
+                JSObject r = new JSObject();
+                String a = g == null && !Boolean.TRUE.equals(call.getBoolean("limpar", false)) ? SessaoJarvis.acesso(c) : null;
+                r.put("acesso", a);
+                r.put("logado", SessaoJarvis.logado(c));
+                call.resolve(r);
+            } catch (Exception e) {
+                call.reject("sessão: " + e.getMessage());
+            }
+        }).start();
+    }
+
     /* ---------------- Modo pilotagem ---------------- */
 
     /** ligar: true/false. token, url e chave: para o serviço falar com a voz Jarvis e achar os lugares salvos. */
